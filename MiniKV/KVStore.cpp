@@ -4,13 +4,59 @@
 
 
 void KVStore::set(const std::string& key, const std::string& value) {
-	store_[key] = value;
+	store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
 }
 
-std::optional<std::string> KVStore::get(const std::string& key) const {
+
+
+bool KVStore::isExpired(const Entry& entry) const {
+	return entry.expires_at.has_value() &&      //check if there is any time
+		std::chrono::steady_clock::now() >= *entry.expires_at; //current time is greater or equal to expiry time
+}
+
+bool KVStore::expire(const std::string& key, int seconds) {
+	auto it = store_.find(key);
+	if (it == store_.end()) {
+		return false;
+	}
+	if (isExpired(it->second)) {
+		store_.erase(it);
+		return false;
+	}
+	if (seconds <= 0) {
+		store_.erase(it);
+		return true;
+	}
+	it->second.expires_at = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+	return true;
+}
+
+std::optional<long long> KVStore::ttl(const std::string& key) {
+	auto it = store_.find(key);
+	if (it == store_.end()) {
+		return std::nullopt;
+	}
+	if (isExpired(it->second)) {
+		store_.erase(it);
+		return std::nullopt;
+	}
+	if (!it->second.expires_at.has_value()) {
+		return -1;
+	}
+	auto remaining = std::chrono::duration_cast<std::chrono::seconds>
+										(*it->second.expires_at - std::chrono::steady_clock::now()).count();//get time in nanoseconds and convert it into seconds
+	return remaining;
+
+}
+
+std::optional<std::string> KVStore::get(const std::string& key)  {
 	auto it = store_.find(key);
 	if (it != store_.end()) {
-		return it->second;
+		if (isExpired(it->second)) {
+			store_.erase(it);
+			return std::nullopt;
+		}
+		return it->second.value;  //second is Entry and second.value=Entry.value=value
 	}
 	return std::nullopt;
 }
@@ -25,8 +71,11 @@ bool KVStore::save(const std::string& filename) const {
 		return false;
 	}
 	// Unpack each key-value pair by const reference (no copying) and write one entry per line
-	for (const auto& [key, value] : store_) {
-		out << key << ' ' << value << '\n';
+	for (const auto& [key, entry] : store_) {
+		if (isExpired(entry)) {
+			continue;
+		}
+		out << key << ' ' << entry.value << '\n';
 	}
 	return true;
 }
@@ -42,7 +91,7 @@ bool KVStore::load(const std::string& filename) {
 		std::istringstream iss(line);  
 		std::string key, value;
 		if (iss >> key && std::getline(iss >> std::ws, value)) {
-			store_[key] = value;
+			store_[key] = Entry{ value,std::nullopt };
 		}
 	}
 	return true;

@@ -91,6 +91,34 @@ int main()
 			}
 		}
 
+		else if (command == "EXPIRE") {
+			std::string key;
+			int seconds;
+			if (!(iss >> key >> seconds)) {
+				std::cout << "Usage: EXPIRE <key> <seconds>\n";
+			}
+			if(db.expire(key, seconds)) {
+				std::cout << "OK\n";
+			}
+			else {
+				std::cout << "NIL\n";
+			}
+		}
+
+		else if (command == "TTL") {
+			std::string key;
+			if (!(iss >> key)) {
+				std::cout << "Usage: TTL <key>\n";
+			}
+			auto remaining = db.ttl(key);
+			if (remaining.has_value()) {
+				std::cout << *remaining<<"\n";
+			}
+			else {
+				std::cout << "NIL\n";
+			}
+		}
+
 
 		else {
 			std::cout << "Unknown command\n";
