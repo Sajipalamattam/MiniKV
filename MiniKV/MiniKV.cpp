@@ -1,12 +1,12 @@
 #include <iostream>
 #include<string>
-#include<unordered_map>
+#include "KVStore.hpp"
 #include<sstream>
 
 int main()
 {
 	std::string sentence;
-	std::unordered_map<std::string, std::string> kv_store;
+	KVStore db;
 	while (true) {
 		std::cout << "kv> ";
 		if (!std::getline(std::cin, sentence)) {
@@ -29,7 +29,7 @@ int main()
 				std::cout << "Usage: SET <key> <value> \n";
 			}
 			else {
-				kv_store[key] = value;
+				db.set(key, value);
 				std::cout << "OK\n";
 			}
 		}
@@ -39,12 +39,12 @@ int main()
 				std::cout << "Usage GET <key> \n";
 			}
 			else {
-				auto it = kv_store.find(key);
-				if (it != kv_store.end()) {
-					std::cout << it->second << "\n";
+				auto result = db.get(key);
+				if (result.has_value()) {
+					std::cout << *result<<"\n"; //dereference the result
 				}
 				else {
-					std::cout << "nil \n";
+					std::cout << "NIL\n";
 				}
 			}
 
@@ -55,7 +55,7 @@ int main()
 				std::cout << "Usage: DEL <key>\n";
 			}
 			else {
-				if (kv_store.erase(key)) {
+				if (db.del(key) ){
 					std::cout << "OK\n";
 				}
 				else {

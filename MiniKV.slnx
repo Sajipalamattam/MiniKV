@@ -3,5 +3,5 @@
     <Platform Name="x64" />
     <Platform Name="x86" />
   </Configurations>
-  <Project Path="MiniKV/MiniKV.vcxproj" />
+  <Project Path="MiniKV/MiniKV.vcxproj" Id="c2bb0942-2946-4c5d-88f1-e36fce0a8d3b" />
 </Solution>

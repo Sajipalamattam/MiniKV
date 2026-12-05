@@ -18,5 +18,8 @@
     <ClCompile Include="MiniKV.cpp">
       <Filter>Source Files</Filter>
     </ClCompile>
+    <ClCompile Include="KVStore.cpp">
+      <Filter>Source Files</Filter>
+    </ClCompile>
   </ItemGroup>
 </Project>
