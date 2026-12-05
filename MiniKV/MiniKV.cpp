@@ -2,6 +2,7 @@
 #include<string>
 #include "KVStore.hpp"
 #include<sstream>
+#include<fstream>
 
 int main()
 {
@@ -25,7 +26,7 @@ int main()
 		}
 		else if (command == "SET") {
 			std::string key, value;
-			if (!(iss >> key >> value)) {
+			if (!(iss >> key) || !std::getline(iss >> std::ws, value)) {
 				std::cout << "Usage: SET <key> <value> \n";
 			}
 			else {
@@ -41,7 +42,7 @@ int main()
 			else {
 				auto result = db.get(key);
 				if (result.has_value()) {
-					std::cout << *result<<"\n"; //dereference the result
+					std::cout << *result << "\n"; //dereference the result
 				}
 				else {
 					std::cout << "NIL\n";
@@ -55,18 +56,46 @@ int main()
 				std::cout << "Usage: DEL <key>\n";
 			}
 			else {
-				if (db.del(key) ){
+				if (db.del(key)) {
 					std::cout << "OK\n";
 				}
 				else {
 					std::cout << "nil\n";
 				}
 			}
-
 		}
+
+		else if (command == "SAVE") {
+			std::string filename;
+			if (!(iss >> filename)) {
+				std::cout << "Usage: SAVE <filename>\n";
+			}
+			else if (db.save(filename)) {
+				std::cout << "OK\n";
+			}
+			else {
+				std::cout << "Error: could not save file\n";
+			}
+		}
+
+		else if (command == "LOAD") {
+			std::string filename;
+			if (!(iss >> filename)) {
+				std::cout << "Usage: LOAD <filename>\n";
+			}
+			else if (db.load(filename)) {
+				std::cout << "OK\n";
+			}
+			else {
+				std::cout << "Error: could not load file\n";
+			}
+		}
+
+
 		else {
 			std::cout << "Unknown command\n";
 		}
+		
 	}
 
 }
