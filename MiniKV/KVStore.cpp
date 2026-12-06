@@ -4,9 +4,24 @@
 
 
 void KVStore::set(const std::string& key, const std::string& value) {
-	store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
+	//store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
+	auto it = store_.find(key);
+
+
 }
 
+void KVStore::evictIfNeeded() {
+	while (maxkeys_ > 0 && store_.size() > maxkeys_) {
+		const std::string& oldestKey = lru_list_.back();  //takes the last element
+		store_.erase(oldestKey); //erase from the list
+		lru_list_.pop_back(); //remove the end from this list
+	}
+}
+
+void KVStore::setMaxKey(size_t maxKeys) {
+	size_t max_keys_ = maxKeys;
+	evictIfNeeded();
+}
 
 
 bool KVStore::isExpired(const Entry& entry) const {
@@ -31,6 +46,7 @@ bool KVStore::expire(const std::string& key, int seconds) {
 	return true;
 }
 
+
 std::optional<long long> KVStore::ttl(const std::string& key) {
 	auto it = store_.find(key);
 	if (it == store_.end()) {
@@ -44,12 +60,12 @@ std::optional<long long> KVStore::ttl(const std::string& key) {
 		return -1;
 	}
 	auto remaining = std::chrono::duration_cast<std::chrono::seconds>
-										(*it->second.expires_at - std::chrono::steady_clock::now()).count();//get time in nanoseconds and convert it into seconds
+		(*it->second.expires_at - std::chrono::steady_clock::now()).count();//get time in nanoseconds and convert it into seconds
 	return remaining;
 
 }
 
-std::optional<std::string> KVStore::get(const std::string& key)  {
+std::optional<std::string> KVStore::get(const std::string& key) {
 	auto it = store_.find(key);
 	if (it != store_.end()) {
 		if (isExpired(it->second)) {
@@ -88,7 +104,7 @@ bool KVStore::load(const std::string& filename) {
 	store_.clear(); //to avoid old memory mix up with loading file
 	std::string line;
 	while (std::getline(in, line)) { //in: which is read, line: where to write
-		std::istringstream iss(line);  
+		std::istringstream iss(line);
 		std::string key, value;
 		if (iss >> key && std::getline(iss >> std::ws, value)) {
 			store_[key] = Entry{ value,std::nullopt };
@@ -96,3 +112,18 @@ bool KVStore::load(const std::string& filename) {
 	}
 	return true;
 }
+
+
+void KVStore::evictIfNeeded() {
+	while (maxkeys_ > 0 && store_.size() > maxkeys_) {
+		const std::string& oldestKey = lru_list_.back();  //takes the last element
+		store_.erase(oldestKey); //erase from the list
+		lru_list_.pop_back(); //remove the end from this list
+	}
+}
+
+void KVStore::setMaxKey(size_t maxkeys) {
+	size_t max_keys_ = maxKeys;
+	evictIfNeeded();
+}
+
