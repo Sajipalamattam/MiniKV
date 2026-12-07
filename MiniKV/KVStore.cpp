@@ -3,23 +3,34 @@
 #include<sstream>
 
 
-void KVStore::set(const std::string& key, const std::string& value) {
-	//store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
-	auto it = store_.find(key);
 
-
-}
-
-void KVStore::evictIfNeeded() {
-	while (maxkeys_ > 0 && store_.size() > maxkeys_) {
+void KVStore::evictIfNeeded() {   //job is to make sure store_ never stays above max_keys_.
+	while (max_keys_ > 0 && store_.size() > max_keys_) {
 		const std::string& oldestKey = lru_list_.back();  //takes the last element
 		store_.erase(oldestKey); //erase from the list
 		lru_list_.pop_back(); //remove the end from this list
 	}
 }
 
+
+void KVStore::set(const std::string& key, const std::string& value) {
+	// store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
+	auto it = store_.find(key);
+	if (it != store_.end()) {   //already exists
+		it->second.value = value;
+		it->second.expires_at = std::nullopt;
+		lru_list_.splice(lru_list_.begin(), lru_list_, it->second.lru_it);
+		return;
+	}
+	lru_list_.push_front(key);
+	store_[key] = Entry{ value,std::nullopt, lru_list_.begin() };
+	evictIfNeeded();
+}
+
+
+
 void KVStore::setMaxKey(size_t maxKeys) {
-	size_t max_keys_ = maxKeys;
+	max_keys_ = maxKeys;
 	evictIfNeeded();
 }
 
@@ -35,10 +46,12 @@ bool KVStore::expire(const std::string& key, int seconds) {
 		return false;
 	}
 	if (isExpired(it->second)) {
+		lru_list_.erase(it->second.lru_it);
 		store_.erase(it);
 		return false;
 	}
 	if (seconds <= 0) {
+		lru_list_.erase(it->second.lru_it);
 		store_.erase(it);
 		return true;
 	}
@@ -53,6 +66,7 @@ std::optional<long long> KVStore::ttl(const std::string& key) {
 		return std::nullopt;
 	}
 	if (isExpired(it->second)) {
+		lru_list_.erase(it->second.lru_it);
 		store_.erase(it);
 		return std::nullopt;
 	}
@@ -69,16 +83,24 @@ std::optional<std::string> KVStore::get(const std::string& key) {
 	auto it = store_.find(key);
 	if (it != store_.end()) {
 		if (isExpired(it->second)) {
+			lru_list_.erase(it->second.lru_it);
 			store_.erase(it);
 			return std::nullopt;
 		}
+		lru_list_.splice(lru_list_.begin(), lru_list_, it->second.lru_it);
 		return it->second.value;  //second is Entry and second.value=Entry.value=value
 	}
 	return std::nullopt;
 }
 
 bool KVStore::del(const std::string& key) {
-	return store_.erase(key) > 0; //if founded is more than zero erase it and return true
+	auto it = store_.find(key);
+	if (it != store_.end()) {
+		lru_list_.erase(it->second.lru_it);
+		store_.erase(it);
+		return true;
+	}
+	return false;
 }
 
 bool KVStore::save(const std::string& filename) const {
@@ -102,28 +124,20 @@ bool KVStore::load(const std::string& filename) {
 		return false;
 	}
 	store_.clear(); //to avoid old memory mix up with loading file
+	lru_list_.clear();
+
 	std::string line;
+
 	while (std::getline(in, line)) { //in: which is read, line: where to write
 		std::istringstream iss(line);
 		std::string key, value;
 		if (iss >> key && std::getline(iss >> std::ws, value)) {
-			store_[key] = Entry{ value,std::nullopt };
+			set(key, value); // Automatically adds to lru_list_, saves lru_it, and enforces max_keys_
 		}
 	}
 	return true;
 }
 
 
-void KVStore::evictIfNeeded() {
-	while (maxkeys_ > 0 && store_.size() > maxkeys_) {
-		const std::string& oldestKey = lru_list_.back();  //takes the last element
-		store_.erase(oldestKey); //erase from the list
-		lru_list_.pop_back(); //remove the end from this list
-	}
-}
 
-void KVStore::setMaxKey(size_t maxkeys) {
-	size_t max_keys_ = maxKeys;
-	evictIfNeeded();
-}
 

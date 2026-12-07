@@ -97,7 +97,7 @@ int main()
 			if (!(iss >> key >> seconds)) {
 				std::cout << "Usage: EXPIRE <key> <seconds>\n";
 			}
-			if(db.expire(key, seconds)) {
+			if (db.expire(key, seconds)) {
 				std::cout << "OK\n";
 			}
 			else {
@@ -112,10 +112,21 @@ int main()
 			}
 			auto remaining = db.ttl(key);
 			if (remaining.has_value()) {
-				std::cout << *remaining<<"\n";
+				std::cout << *remaining << "\n";
 			}
 			else {
 				std::cout << "NIL\n";
+			}
+		}
+
+		else if (command == "MAXKEYS") {
+			size_t limit;
+			if (!(iss >> limit)) {
+				std::cout << "Usage: MAXKEYS <limit>\n";
+			}
+			else {
+				db.setMaxKey(limit);
+				std::cout << "OK\n";
 			}
 		}
 
@@ -123,7 +134,7 @@ int main()
 		else {
 			std::cout << "Unknown command\n";
 		}
-		
+
 	}
 
 }
