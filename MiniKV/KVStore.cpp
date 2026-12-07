@@ -14,7 +14,7 @@ void KVStore::evictIfNeeded() {   //job is to make sure store_ never stays above
 
 
 void KVStore::set(const std::string& key, const std::string& value) {
-	// store_[key] = Entry{ value,std::nullopt }; // nullopt is bcoz to avoid old expiration time
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	auto it = store_.find(key);
 	if (it != store_.end()) {   //already exists
 		it->second.value = value;
@@ -32,6 +32,7 @@ void KVStore::set(const std::string& key, const std::string& value) {
 
 
 void KVStore::setMaxKey(size_t maxKeys) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	max_keys_ = maxKeys;
 	evictIfNeeded();
 }
@@ -43,6 +44,7 @@ bool KVStore::isExpired(const Entry& entry) const {
 }
 
 bool KVStore::expire(const std::string& key, int seconds) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	auto it = store_.find(key);
 	if (it == store_.end()) {
 		return false;
@@ -65,6 +67,7 @@ bool KVStore::expire(const std::string& key, int seconds) {
 
 
 std::optional<long long> KVStore::ttl(const std::string& key) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	auto it = store_.find(key);
 	if (it == store_.end()) {
 		return std::nullopt;
@@ -84,6 +87,7 @@ std::optional<long long> KVStore::ttl(const std::string& key) {
 }
 
 std::optional<std::string> KVStore::get(const std::string& key) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	auto it = store_.find(key);
 	if (it != store_.end()) {
 		if (isExpired(it->second)) {
@@ -98,6 +102,7 @@ std::optional<std::string> KVStore::get(const std::string& key) {
 }
 
 bool KVStore::del(const std::string& key) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	auto it = store_.find(key);
 	if (it != store_.end()) {
 		lru_list_.erase(it->second.lru_it);
@@ -109,6 +114,7 @@ bool KVStore::del(const std::string& key) {
 }
 
 bool KVStore::save(const std::string& filename) const {
+	std::shared_lock<std::shared_mutex> lock(mutex_);
 	std::ofstream out(filename);
 	if (!out) {
 		return false;
@@ -124,6 +130,7 @@ bool KVStore::save(const std::string& filename) const {
 }
 
 bool KVStore::load(const std::string& filename) {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
 	std::ifstream in(filename);
 	if (!in) {
 		return false;
@@ -137,7 +144,17 @@ bool KVStore::load(const std::string& filename) {
 		std::istringstream iss(line);
 		std::string key, value;
 		if (iss >> key && std::getline(iss >> std::ws, value)) {
-			set(key, value); // Automatically adds to lru_list_, saves lru_it, and enforces max_keys_
+			auto it = store_.find(key);
+			if (it != store_.end()) {
+				it->second.value = value;
+				it->second.expires_at = std::nullopt;
+				lru_list_.splice(lru_list_.begin(), lru_list_, it->second.lru_it);
+			}
+			else {
+				lru_list_.push_front(key);
+				store_[key] = Entry{ value, std::nullopt, lru_list_.begin() };
+				evictIfNeeded();
+			}
 		}
 	}
 	return true;

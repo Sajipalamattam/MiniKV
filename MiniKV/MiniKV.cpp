@@ -4,6 +4,7 @@
 #include<sstream>
 #include<fstream>
 
+
 int main()
 {
 	std::string sentence;
@@ -130,7 +131,6 @@ int main()
 				std::cout << "OK\n";
 			}
 		}
-
 
 		else {
 			std::cout << "Unknown command\n";

@@ -6,6 +6,8 @@
 #include<chrono>
 #include<list>
 #include<fstream>
+#include<shared_mutex>
+#include<mutex>
 
 class KVStore {
 
@@ -40,7 +42,7 @@ private:
 	bool aof_enabled_ = false;
 	bool is_replaying_ = false;
 	void appendToAOF(const std::string& commandLine);
-
+	mutable std::shared_mutex mutex_;
 
 };
 
