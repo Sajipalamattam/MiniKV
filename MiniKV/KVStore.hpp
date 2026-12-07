@@ -5,6 +5,7 @@
 #include<optional>
 #include<chrono>
 #include<list>
+#include<fstream>
 
 class KVStore {
 
@@ -17,6 +18,7 @@ public:
 	bool expire(const std::string& key, int seconds);
 	std::optional<long long> ttl(const std::string& key);
 	void setMaxKey(size_t maxKeys);
+	bool enableAOF(const std::string& filename);
 
 
 private:
@@ -34,7 +36,10 @@ private:
 	size_t max_keys_ = 0;
 
 	void evictIfNeeded();
-
+	std::ofstream aof_file_;  //to keep log open for faster appends
+	bool aof_enabled_ = false;
+	bool is_replaying_ = false;
+	void appendToAOF(const std::string& commandLine);
 
 
 };

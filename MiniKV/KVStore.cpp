@@ -20,11 +20,13 @@ void KVStore::set(const std::string& key, const std::string& value) {
 		it->second.value = value;
 		it->second.expires_at = std::nullopt;
 		lru_list_.splice(lru_list_.begin(), lru_list_, it->second.lru_it);
-		return;
 	}
-	lru_list_.push_front(key);
-	store_[key] = Entry{ value,std::nullopt, lru_list_.begin() };
-	evictIfNeeded();
+	else {
+		lru_list_.push_front(key);
+		store_[key] = Entry{ value,std::nullopt, lru_list_.begin() };
+		evictIfNeeded();
+	}
+	appendToAOF("SET " + key + " " + value);
 }
 
 
@@ -53,9 +55,11 @@ bool KVStore::expire(const std::string& key, int seconds) {
 	if (seconds <= 0) {
 		lru_list_.erase(it->second.lru_it);
 		store_.erase(it);
+		appendToAOF("EXPIRE " + key + " " + std::to_string(seconds));
 		return true;
 	}
 	it->second.expires_at = std::chrono::steady_clock::now() + std::chrono::seconds(seconds);
+	appendToAOF("EXPIRE " + key + " " + std::to_string(seconds));
 	return true;
 }
 
@@ -98,6 +102,7 @@ bool KVStore::del(const std::string& key) {
 	if (it != store_.end()) {
 		lru_list_.erase(it->second.lru_it);
 		store_.erase(it);
+		appendToAOF("DEL " + key);
 		return true;
 	}
 	return false;
@@ -138,6 +143,51 @@ bool KVStore::load(const std::string& filename) {
 	return true;
 }
 
+void KVStore::appendToAOF(const std::string& commandLine) {
+	if (!(aof_enabled_) || is_replaying_) {
+		return;
+	}
+	aof_file_ << commandLine << '\n';
+	aof_file_.flush();
+}
 
+bool KVStore::enableAOF(const std::string& filename) {
+	std::ifstream in(filename);
+	if (in.is_open()) {
+		is_replaying_ = true;
 
+		std::string line;
+		while (std::getline(in, line)) {
+			std::istringstream iss(line);
+			std::string cmd;
+			iss >> cmd;
 
+			if (cmd == "SET") {
+				std::string key, value;
+				if (iss >> key && std::getline(iss >> std::ws, value)) {
+					set(key, value);
+				}
+			}
+			else if (cmd == "DEL") {
+				std::string key;
+				if (iss >> key) {
+					del(key);
+				}
+			}
+			else if (cmd == "EXPIRE") {
+				std::string key;
+				int seconds;
+				if (iss >> key >> seconds) {
+					expire(key, seconds);
+				}
+			}
+		}
+		is_replaying_ = false;
+		in.close();
+	}
+
+	aof_file_.open(filename, std::ios::app); //open the file, if not exist create new or append in back of existing file
+	aof_enabled_ = aof_file_.is_open();
+	return aof_enabled_;
+
+}

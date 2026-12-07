@@ -8,6 +8,7 @@ int main()
 {
 	std::string sentence;
 	KVStore db;
+	db.enableAOF("minikv.aof");
 	while (true) {
 		std::cout << "kv> ";
 		if (!std::getline(std::cin, sentence)) {
