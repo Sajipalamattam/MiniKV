@@ -1,0 +1,2 @@
+SET temp hello
+EXPIRE temp 3

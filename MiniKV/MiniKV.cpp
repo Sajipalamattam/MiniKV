@@ -132,6 +132,12 @@ int main()
 			}
 		}
 
+		else if (command == "SIZE") {
+			std::cout << db.size()<<"\n";
+		}
+
+
+
 		else {
 			std::cout << "Unknown command\n";
 		}

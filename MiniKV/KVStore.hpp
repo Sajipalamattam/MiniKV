@@ -8,10 +8,14 @@
 #include<fstream>
 #include<shared_mutex>
 #include<mutex>
-
+#include<thread>
+#include<condition_variable>
+ 
 class KVStore {
 
 public:
+	KVStore();
+	~KVStore();
 	void set(const std::string& key, const std::string& value);
 	std::optional<std::string> get(const std::string& key) ;
 	bool del(const std::string& key);
@@ -21,9 +25,12 @@ public:
 	std::optional<long long> ttl(const std::string& key);
 	void setMaxKey(size_t maxKeys);
 	bool enableAOF(const std::string& filename);
+	size_t size() const;
 
 
 private:
+	void cleanupLoop();   
+	void purgeExpiredKeys();  //to remove unwanted expired keys
 	using Timepoint = std::chrono::steady_clock::time_point; //pc steady time from starting
 
 	struct Entry {
@@ -43,6 +50,10 @@ private:
 	bool is_replaying_ = false;
 	void appendToAOF(const std::string& commandLine);
 	mutable std::shared_mutex mutex_;
+	std::mutex cv_mutex_;
+	std::condition_variable cv_;
+	bool stop_cleanup_ = false;
+	std::thread cleanup_thread_;
 
 };
 

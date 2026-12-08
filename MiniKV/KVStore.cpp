@@ -3,6 +3,52 @@
 #include<sstream>
 
 
+KVStore::KVStore() {
+	cleanup_thread_ = std::thread(&KVStore::cleanupLoop, this);
+}
+
+KVStore::~KVStore() {
+	{
+		std::lock_guard<std::mutex> lock(cv_mutex_);
+		stop_cleanup_ = true;
+	}
+	cv_.notify_one();
+	if (cleanup_thread_.joinable()) {
+		cleanup_thread_.join(); // Wait for it to exit cleanly
+	}
+
+}
+
+void KVStore::cleanupLoop() {
+	std::unique_lock<std::mutex> lock(cv_mutex_);
+	while (!stop_cleanup_) {
+		cv_.wait_for(lock, std::chrono::seconds(1), [this] {
+			return stop_cleanup_;
+			});
+		if (!stop_cleanup_) {
+			purgeExpiredKeys();
+		}
+	}
+}
+
+void KVStore::purgeExpiredKeys() {
+	std::unique_lock<std::shared_mutex> lock(mutex_);
+	for (auto it = store_.begin();it != store_.end();) {
+		if (isExpired(it->second)) {    //expired
+			lru_list_.erase(it->second.lru_it);
+			it = store_.erase(it);
+		}
+		else {   //not expired
+			++it;   //leave it alone and move to the next thread
+		}
+	}
+}
+
+size_t KVStore::size() const {
+	std::shared_lock<std::shared_mutex> lock(mutex_);
+	return store_.size();
+}
+
 
 void KVStore::evictIfNeeded() {   //job is to make sure store_ never stays above max_keys_.
 	while (max_keys_ > 0 && store_.size() > max_keys_) {
@@ -208,3 +254,5 @@ bool KVStore::enableAOF(const std::string& filename) {
 	return aof_enabled_;
 
 }
+
+
