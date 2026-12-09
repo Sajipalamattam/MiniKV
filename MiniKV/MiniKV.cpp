@@ -136,8 +136,7 @@ int main()
 			std::cout << db.size()<<"\n";
 		}
 
-
-
+		
 		else {
 			std::cout << "Unknown command\n";
 		}

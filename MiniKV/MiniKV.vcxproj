@@ -141,6 +141,7 @@
   <ItemGroup>
     <ClCompile Include="KVStore.cpp" />
     <ClCompile Include="MiniKV.cpp" />
+    <ClCompile Include="ThreadPool.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

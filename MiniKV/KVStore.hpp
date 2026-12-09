@@ -12,7 +12,6 @@
 #include<condition_variable>
  
 class KVStore {
-
 public:
 	KVStore();
 	~KVStore();
