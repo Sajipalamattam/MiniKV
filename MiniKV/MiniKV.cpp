@@ -1,15 +1,30 @@
-#include <iostream>
-#include<string>
+#include "TCPServer.hpp"
+#include "ThreadPool.hpp"
 #include "KVStore.hpp"
+
+#include <iostream>
+#include <string>
 #include<sstream>
 #include<fstream>
 
 
-int main()
+int main(int argc, char* argv[])
 {
 	std::string sentence;
 	KVStore db;
 	db.enableAOF("minikv.aof");
+	// Check if the user launched MiniKV with "--server"
+	if (argc > 1 && std::string(argv[1]) == "--server") {
+		int port = 6379;
+		if (argc > 2) {
+			port = std::stoi(argv[2]); // stoi:string to integer, Optional custom port, e.g.: MiniKV.exe --server 8080
+		}
+
+		ThreadPool pool(4);
+		TCPServer server(db, pool, port);
+		server.start(); // Blocks inside the accept() loop until you stop the server
+		return 0;
+	}
 	while (true) {
 		std::cout << "kv> ";
 		if (!std::getline(std::cin, sentence)) {
@@ -133,10 +148,10 @@ int main()
 		}
 
 		else if (command == "SIZE") {
-			std::cout << db.size()<<"\n";
+			std::cout << db.size() << "\n";
 		}
 
-		
+
 		else {
 			std::cout << "Unknown command\n";
 		}
