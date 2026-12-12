@@ -141,6 +141,7 @@
   <ItemGroup>
     <ClCompile Include="KVStore.cpp" />
     <ClCompile Include="MiniKV.cpp" />
+    <ClCompile Include="RESP.cpp" />
     <ClCompile Include="TCPServer.cpp" />
     <ClCompile Include="ThreadPool.cpp" />
   </ItemGroup>

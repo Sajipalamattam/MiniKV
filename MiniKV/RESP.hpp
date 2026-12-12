@@ -3,7 +3,7 @@
 #include<string>
 #include<string_view>
 #include<vector>
-#include<csddef>
+#include<cstddef>
 
 
 namespace RESP {
@@ -24,7 +24,7 @@ namespace RESP {
 
 	// Parses one RESP2 Array command (or inline plain-text line) from the front of buffer.
 	// Does NOT mutate buffer; caller erases `bytes_consumed` only when status == Status::Complete.
-	ParseResult parseCommand(std::string_view buffer);
+	ParseResult ParseCommand(std::string_view buffer);
 
 	// RESP2 Response Serializers (Server -> Client)
 	std::string simpleString(std::string_view str); // +OK\r\n

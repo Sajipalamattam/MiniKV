@@ -5,6 +5,7 @@
 #include<string>
 #include "KVStore.hpp"
 #include "ThreadPool.hpp"
+#include <vector>
 
 #pragma comment(lib, "ws2_32.lib") // automatically tells the Microsoft Visual C++ (MSVC) linker to link the Windows Sockets library (ws2_32.lib) directly from your C++ code
 
@@ -15,7 +16,7 @@ public:
 	void start();
 private:
 	void handleClient(SOCKET client_socket);
-	std::string executeCommand(const std::string& line);
+	std::string executeCommand(const std::vector<std::string>& args);
 	bool sendAll(SOCKET sock, const std::string& data);
 	KVStore& db_;
 	ThreadPool& pool_;

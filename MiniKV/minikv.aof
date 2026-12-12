@@ -1,0 +1,5 @@
+SET doc:1 line one
+line two
+line three
+EXPIRE doc:1 10
+SET split_key split_value

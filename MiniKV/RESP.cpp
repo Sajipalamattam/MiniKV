@@ -74,6 +74,54 @@ namespace RESP {
 			return { Status::Error,{}, 0, "ERR Protocol error: invalid multibulk length" };
 		}
 
+		// 3.Advance cursor past "*<count>\r\n" and parse each $<len>\r\n<payload>\r\n element
+		size_t cursor = header_end + 2;
+		std::vector<std::string> args;
+		args.reserve(static_cast<size_t>(arg_count));
+
+		for (long long i = 0; i < arg_count; ++i) {
+			if (cursor >= buffer.size()) {
+				return { Status::Incomplete };
+			}
+
+			if (buffer[cursor] != '$') {
+				return { Status::Error,{}, 0, "ERR Protocol error: expected '$'" };
+			}
+
+			size_t bulk_header_end = buffer.find("\r\n", cursor + 1);
+			if (bulk_header_end == std::string_view::npos) {
+				if (buffer.size() - cursor > 64) {
+					return { Status::Error,{}, 0, "ERR Protocol error: invalid bulk length" };
+				}
+				return { Status::Incomplete };
+			}
+
+			long long bulk_len = 0;
+			if (!parseInt64(buffer.substr(cursor + 1, bulk_header_end - (cursor + 1)), bulk_len) ||
+				bulk_len < 0 || bulk_len > MAX_BULK_LEN) {
+				return { Status::Error,{}, 0, "ERR Protocol error: invalid bulk length" };
+			}
+
+			size_t payload_start = bulk_header_end + 2;
+			size_t len = static_cast<size_t>(bulk_len);
+
+			// Binary-safe length check: verify all `len` payload bytes PLUS trailing "\r\n" have arrived.
+			// Do NOT use find("\r\n") here, because the payload itself may legally contain "\r\n".
+			if (buffer.size() - payload_start < len + 2) {
+				return { Status::Incomplete };
+			}
+
+			// Confirm the exact bytes right after the payload are CRLF
+			if (buffer[payload_start + len] != '\r' || buffer[payload_start + len + 1] != '\n') {
+				return { Status::Error,{}, 0, "ERR Protocol error: bulk string not terminated by CRLF" };
+			}
+
+			args.emplace_back(buffer.substr(payload_start, len));
+			cursor = payload_start + len + 2;
+		}
+
+		return { Status::Complete, std::move(args), cursor, "" };
+
 
 	}
 
@@ -113,3 +161,37 @@ namespace RESP {
 		return "$-1\r\n";
 	}
 }
+
+
+
+
+//1.
+//Plain-text shortcut (buffer[0] != '*'): Real Redis clients start every command with *. If the first character is anything else 
+// (like someone typing PING\r\n by hand), it searches for \n. If \n has not arrived yet, it returns Incomplete 
+// (or Error once the line grows past MAX_INLINE_LEN, 4,096 bytes, so a client cannot send endless text without a newline).
+// Once \n arrives, it strips an optional \r, splits words on spaces using std::istringstream, and returns Complete.
+
+
+//2.
+//Read the outer header (*<arg_count>\r\n): It looks for the first \r\n after *. If missing, it returns Incomplete (or Error if more than 64 bytes arrived with no \r\n). 
+// Then parseInt64 turns the text between * and \r\n into arg_count:
+
+//0 or -1 (*0\r\n or *-1\r\n) means an empty or null array : consume that header(header_end + 2) and return Complete with no arguments.
+
+//Anything below - 1 or above MAX_ARGS(64) returns Error before args.reserve(...) allocates memory.
+
+//3.
+//Loop through each word using cursor: cursor acts as a reading bookmark starting right after* <arg_count>\r\n(header_end + 2).On each iteration i, 
+// the code expects one piece shaped like $<len>\r\n<exact bytes>\r\n:
+//
+//If cursor reaches the end of buffer, the rest of the command has not arrived yet → return Incomplete.
+//
+//If buffer[cursor] is not '$', the format is broken → return Error.
+//
+//Find the \r\n ending $<len>, parse bulk_len with parseInt64, and reject negative values or sizes above MAX_BULK_LEN(64 MB).
+//
+//Jump payload_start past $<len>\r\n(bulk_header_end + 2).
+//
+//Length check instead of searching : buffer.size() - payload_start < len + 2 checks whether all len data bytes plus the closing \r\n are already in buffer.It avoids find("\r\n") because a value like "hi\r\nthere" legitimately contains \r\n inside those len bytes.
+//
+//	Verify the two bytes right after len bytes really are '\r' and '\n', append buffer.substr(payload_start, len) to args, and slide cursor forward to payload_start + len + 2.

@@ -1,4 +1,5 @@
 #include "TCPServer.hpp"
+#include "RESP.hpp"
 #include <iostream>
 #include <sstream>
 #include <algorithm>
@@ -76,57 +77,49 @@ void TCPServer::start() {
 }
 
 void TCPServer::handleClient(SOCKET client_socket) {
-	std::string read_buffer; // Accumulates partial TCP chunks across multiple recv() calls
-	char chunk[1024];        // Temporary stack buffer for each kernel read
+	std::string read_buffer;
+	char chunk[1024];
 
 	while (true) {
-		// Blocks until at least 1 byte arrives, the client disconnects (0), or an error occurs (< 0)
 		int bytes_received = recv(client_socket, chunk, sizeof(chunk), 0);
 		if (bytes_received <= 0) {
-			// 0 = graceful client disconnect (FIN); SOCKET_ERROR (-1) = reset or network error
 			break;
 		}
 
-		// Append only the exact number of bytes read (chunk is raw bytes, not null-terminated)
 		read_buffer.append(chunk, bytes_received);
 
-		// Delimiter framing loop: use 'while' (not 'if') because a single recv() can deliver
-		// multiple pipelined commands at once (e.g., "SET a 1\nGET a\n").
-		size_t newline_pos = std::string::npos;  //npos=no position, Because size_t cannot hold -1 to signal "not found," std::string::npos is defined as the largest possible size_t number (typically 18446744073709551615 on 64-bit Windows), which no real string will ever reach.
-		while ((newline_pos = read_buffer.find('\n')) != std::string::npos) {
-			// Extract one complete command up to '\n'
-			std::string line = read_buffer.substr(0, newline_pos);
+		bool keep_alive = true;
+		while (!read_buffer.empty()) {
+			RESP::ParseResult parsed = RESP::ParseCommand(read_buffer);
 
-			// Erase the processed command AND the '\n' from the front of the buffer,
-			// leaving any incomplete trailing bytes intact for the next recv()
-			read_buffer.erase(0, newline_pos + 1);
-
-			// Strip trailing '\r' so Windows clients sending CRLF ("\r\n") don't
-			// leave a stray '\r' attached to keys or values
-			if (!line.empty() && line.back() == '\r') {
-				line.pop_back();
+			if (parsed.status == RESP::Status::Incomplete) {
+				break;
+			}
+			if (parsed.status == RESP::Status::Error) {
+				sendAll(client_socket, RESP::error(parsed.error_message));
+				keep_alive = false;
+				break;
 			}
 
-			// Ignore blank lines (such as pressing Enter twice in telnet)
-			if (line.empty()) {
+			read_buffer.erase(0, parsed.bytes_consumed);
+			if (parsed.args.empty()) {
 				continue;
 			}
 
-			// Execute the command against KVStore and append '\n' as the reply delimiter
-			std::string response = executeCommand(line) + "\n";
-
-			// Send the full response; if the client disconnected mid-send, clean up and exit
+			std::string response = executeCommand(parsed.args);
 			if (!sendAll(client_socket, response)) {
-				closesocket(client_socket);
-				return;
+				keep_alive = false;
+				break;
 			}
+		}
+
+		if (!keep_alive) {
+			break;
 		}
 	}
 
-	// Always release the OS socket handle before the worker thread exits to prevent handle leaks
 	closesocket(client_socket);
 }
-
 
 
 //keeps handing pieces of your message to Windows until the entire reply is safely loaded into the operating system's "Outbox,"
@@ -154,78 +147,77 @@ bool TCPServer::sendAll(SOCKET sock, const std::string& data) {
 	return true;
 }
 
-std::string TCPServer::executeCommand(const std::string& line) {
-	std::istringstream iss(line);
-	std::string cmd;
-	iss >> cmd;
-
-	if (cmd.empty()) {
-		return "ERR empty command";
+std::string TCPServer::executeCommand(const std::vector<std::string>& args) {
+	if (args.empty()) {
+		return RESP::error("ERR empty command");
 	}
 
-	// Normalize command keyword to uppercase so "get foo" and "GET foo" both work
+	std::string cmd = args[0];
 	std::transform(cmd.begin(), cmd.end(), cmd.begin(),
 		[](unsigned char c) { return static_cast<char>(std::toupper(c)); });
 
 	if (cmd == "PING") {
-		return "PONG";
+		if (args.size() == 1) {
+			return RESP::simpleString("PONG");
+		}
+		if (args.size() == 2) {
+			return RESP::bulkString(args[1]);
+		}
+		return RESP::error("ERR wrong number of arguments for 'ping' command");
+	}
+	else if (cmd == "COMMAND") {
+		// Sent automatically by redis-cli on startup; returning an empty RESP array lets it connect cleanly
+		return "*0\r\n";
 	}
 	else if (cmd == "SET") {
-		std::string key;
-		if (!(iss >> key)) {
-			return "ERR wrong number of arguments for 'SET'";
+		if (args.size() != 3) {
+			return RESP::error("ERR wrong number of arguments for 'set' command");
 		}
-
-		// Consume leading whitespace, then read the rest of the line so values with spaces
-		// (e.g., "SET msg hello world") stay intact instead of cutting off at "hello"
-		std::string value;
-		std::getline(iss >> std::ws, value);
-		if (value.empty()) {
-			return "ERR wrong number of arguments for 'SET'";
-		}
-
-		db_.set(key, value);
-		return "OK";
+		db_.set(args[1], args[2]);
+		return RESP::simpleString("OK");
 	}
 	else if (cmd == "GET") {
-		std::string key;
-		if (!(iss >> key)) {
-			return "ERR wrong number of arguments for 'GET'";
+		if (args.size() != 2) {
+			return RESP::error("ERR wrong number of arguments for 'get' command");
 		}
-
-		auto val = db_.get(key);
-		return val.has_value() ? *val : "(nil)";
+		auto val = db_.get(args[1]);
+		return val.has_value() ? RESP::bulkString(*val) : RESP::nullBulkString();
 	}
 	else if (cmd == "DEL") {
-		std::string key;
-		if (!(iss >> key)) {
-			return "ERR wrong number of arguments for 'DEL'";
+		if (args.size() != 2) {
+			return RESP::error("ERR wrong number of arguments for 'del' command");
 		}
-
-		// Match this method name to your KVStore.hpp (e.g., del() or remove())
-		return db_.del(key) ? "1" : "0";
+		return RESP::integer(db_.del(args[1]) ? 1 : 0);
 	}
 	else if (cmd == "EXPIRE") {
-		std::string key;
-		int seconds = 0;
-		if (!(iss >> key >> seconds)) {
-			return "ERR wrong number of arguments or invalid timeout for 'EXPIRE'";
+		if (args.size() != 3) {
+			return RESP::error("ERR wrong number of arguments for 'expire' command");
 		}
-
-		return db_.expire(key, seconds) ? "1" : "0";
+		try {
+			size_t pos = 0;
+			int seconds = std::stoi(args[2], &pos);
+			if (pos != args[2].size()) {
+				return RESP::error("ERR value is not an integer or out of range");
+			}
+			return RESP::integer(db_.expire(args[1], seconds) ? 1 : 0);
+		}
+		catch (...) {
+			return RESP::error("ERR value is not an integer or out of range");
+		}
 	}
 	else if (cmd == "TTL") {
-		std::string key;
-		if (!(iss >> key)) {
-			return "ERR wrong number of arguments for 'TTL'";
+		if (args.size() != 2) {
+			return RESP::error("ERR wrong number of arguments for 'ttl' command");
 		}
-
-		auto remaining = db_.ttl(key);
-		return remaining.has_value() ? std::to_string(*remaining) : "-2";
+		auto remaining = db_.ttl(args[1]);
+		return RESP::integer(remaining.has_value() ? *remaining : -2);
 	}
 	else if (cmd == "SIZE") {
-		return std::to_string(db_.size());
+		if (args.size() != 1) {
+			return RESP::error("ERR wrong number of arguments for 'size' command");
+		}
+		return RESP::integer(static_cast<long long>(db_.size()));
 	}
 
-	return "ERR unknown command '" + cmd + "'";
+	return RESP::error("ERR unknown command '" + cmd + "'");
 }
